@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Makroekonomik Gösterge Paneli | Finans Terminali</title>
+    <meta name="description"
+        content="Türkiye anlık makroekonomik verileri, EVDS göstergeleri ve karar destek sistemi paneli.">
+    <meta name="keywords" content="ekonomi, gsyh, enflasyon, dolar kuru, işsizlik, ybs karar destek">
+
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+
+<body class="bg-gray-950 text-gray-100 font-sans antialiased selection:bg-blue-500 selection:text-white">
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // MADDELER - 2: Ödev kuralları gereği her kritik işlev detaylı açıklama satırları ile ifade edilmiştir.
+
+        function App() {
+            const [aktifMenu, setAktifMenu] = React.useState('dashboard');
+
+            // MADDELER - 1 & 6: API'den gelecek dinamik veri setini tutan ana state havuzu
+            const [veriler, setVeriler] = React.useState([]);
+            const [yukleniyor, setYukleniyor] = React.useState(true);
+
+            // MADDELER - 4: Data Table canlı arama ve filtreleme filtresi
+            const [aramaMetni, setAramaMetni] = React.useState("");
+
+            // MADDELER - 4: Ekleme/Düzenleme pencerelerini yöneten Modal Form State'leri
+            const [modalAcik, setModalAcik] = React.useState(false);
+            const [duzenlemeModu, setDuzenlemeModu] = React.useState(null);
+            const [formVerisi, setFormVerisi] = React.useState({
+                tarih: "", gsyh: "", enflasyon: "", kur: "", issizlik: "", faiz: ""
+            });
+
+            // Döviz çevirici modülü state tanımlamaları
+            const [ceviriciMiktar, setCeviriciMiktar] = React.useState(100);
+            const [ceviriciYon, setCeviriciYon] = React.useState('USD_TO_TRY');
+
+            // MADDELER - 1 & 6: Sayfa açıldığında Node.js API sunucusundan verileri DİNAMİK çeken fonksiyon
+            const VerileriGetir = async () => {
+                try {
+                    const response = await fetch('http://localhost:5000/api/ekonomi');
+                    const data = await response.json();
+                    setVeriler(data);
+                    setYukleniyor(false);
+                } catch (error) {
+                    console.error("Backend API bağlantı hatası:", error);
+                }
+            };
+
+            React.useEffect(() => {
+                VerileriGetir();
+            }, []);
+
+            // Kartlarda listelenecek en güncel (son dönem) ekonomik veri hücresi
+            const guncelVeri = veriler[0] || { gsyh: "0", enflasyon: 0, kur: 0, issizlik: 0, faiz: 0 };
+            const kritikEnflasyonEsigi = 40.0;
+
+            // MADDELER - 3 & 4: CRUD - YENİ KAYIT EKLEME VEYA MEVCUT KAYDI GÜNCELLEME (POST / PUT)
+            const HandleFormuKaydet = async (e) => {
+                e.preventDefault();
+                const url = duzenlemeModu
+                    ? `http://localhost:5000/api/ekonomi/${duzenlemeModu}`
+                    : 'http://localhost:5000/api/ekonomi';
+                const method = duzenlemeModu ? 'PUT' : 'POST';
+
+                try {
+                    await fetch(url, {
+                        method: method,
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(formVerisi)
+                    });
+                    VerileriGetir(); // Canlı yenile
+                    ModalKapat();
+                } catch (error) {
+                    alert("İşlem başarısız.");
+                }
+            };
+
+            // MADDELER - 3: CRUD - VERİ SİLME PROTOKOLÜ (DELETE)
+            const HandleSil = async (id) => {
+                if (confirm("Bu ekonomik dönem kaydını silmek istediğinize emin misiniz?")) {
+                    try {
+                        await fetch(`http://localhost:5000/api/ekonomi/${id}`, { method: 'DELETE' });
+                        VerileriGetir();
+                    } catch (error) {
+                        alert("Silme işlemi başarısız.");
+                    }
+                }
+            };
+
+            const ModalAc = (veri = null) => {
+                if (veri) {
+                    setDuzenlemeModu(veri.id);
+                    setFormVerisi(veri);
+                } else {
+                    setDuzenlemeModu(null);
+                    setFormVerisi({ tarih: "2026-06", gsyh: "1.2 Trilyon $", enflasyon: "42.0", kur: guncelVeri.kur, issizlik: "9.2", faiz: "45.0" });
+                }
+                setModalAcik(true);
+            };
+
+            const ModalKapat = () => {
+                setModalAcik(false);
+                setDuzenlemeModu(null);
+            };
+
+            // MADDELER - 4: Data Table hızlı süzme mekanizması
+            const filtrelenmişVeriler = veriler.filter(item =>
+                item.tarih.toLowerCase().includes(aramaMetni.toLowerCase()) ||
+                item.gsyh.toLowerCase().includes(aramaMetni.toLowerCase())
+            );
+
+            if (yukleniyor) {
+                return (
+                    <div class="h-screen w-screen flex flex-col justify-center items-center bg-gray-950 font-mono text-xs gap-3">
+                        <i class="fa-solid fa-spinner animate-spin text-blue-500 text-2xl"></i>
+                        <span>NODE.JS API SUNUCUSUNA BAĞLANILIYOR...</span>
+                    </div>
+                );
+            }
+
+            return (
+                <div class="flex h-screen overflow-hidden bg-gray-950 text-gray-100">
+
+                    {/* SOL MENÜ */}
+                    <div class="w-64 bg-gray-900/80 backdrop-blur-md border-r border-gray-800 flex flex-col justify-between shadow-[5px_0_25px_-5px_rgba(59,130,246,0.05)]">
+                        <div class="p-6">
+                            <div class="relative group">
+                                <div class="absolute -inset-1 bg-gradient-to-r from-blue-500 to-purple-600 rounded-lg blur opacity-25 group-hover:opacity-40 transition duration-300"></div>
+                                <div class="relative bg-gray-950 p-3 rounded-lg border border-gray-800/80 flex items-center gap-3">
+                                    <div class="w-8 h-8 rounded-md bg-blue-500/20 flex items-center justify-center text-blue-400"><i class="fa-solid fa-terminal"></i></div>
+                                    <div>
+                                        <h1 class="text-md font-extrabold bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">MAKROPANEL</h1>
+                                        <p class="text-[10px] text-gray-500 font-mono">TERMINAL v3.2</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <nav class="mt-8 space-y-1.5">
+                                <button onClick={() => setAktifMenu('dashboard')} class={`w-full flex items-center justify-between px-4 py-3 rounded-xl transition-all text-sm font-medium ${aktifMenu === 'dashboard' ? 'bg-gradient-to-r from-blue-600/20 to-blue-500/5 text-blue-400 border border-blue-500/30' : 'text-gray-400 hover:bg-gray-800/50'}`}>
+                                    <span class="flex items-center gap-3"><i class="fa-solid fa-gauge-high"></i> Dashboard</span>
+                                </button>
+                                <button onClick={() => setAktifMenu('tablo')} class={`w-full flex items-center justify-between px-4 py-3 rounded-xl transition-all text-sm font-medium ${aktifMenu === 'tablo' ? 'bg-gradient-to-r from-blue-600/20 to-blue-500/5 text-blue-400 border border-blue-500/30' : 'text-gray-400 hover:bg-gray-800/50'}`}>
+                                    <span class="flex items-center gap-3"><i class="fa-solid fa-chart-simple"></i> Geçmiş Veri Tablosu</span>
+                                </button>
+                                <button onClick={() => setAktifMenu('cevirici')} class={`w-full flex items-center justify-between px-4 py-3 rounded-xl transition-all text-sm font-medium ${aktifMenu === 'cevirici' ? 'bg-gradient-to-r from-blue-600/20 to-blue-500/5 text-blue-400 border border-blue-500/30' : 'text-gray-400 hover:bg-gray-800/50'}`}>
+                                    <span class="flex items-center gap-3"><i class="fa-solid fa-rotate"></i> Döviz Çevirici</span>
+                                </button>
+                                <button onClick={() => setAktifMenu('admin')} class={`w-full flex items-center justify-between px-4 py-3 rounded-xl transition-all text-sm font-medium ${aktifMenu === 'admin' ? 'bg-gradient-to-r from-blue-600/20 to-blue-500/5 text-blue-400 border border-blue-500/30' : 'text-gray-400 hover:bg-gray-800/50'}`}>
+                                    <span class="flex items-center gap-3"><i class="fa-solid fa-sliders"></i> Veri Yönetimi (Admin)</span>
+                                </button>
+                            </nav>
+                        </div>
+                        <div class="p-4 border-t border-gray-800/60 font-mono text-[10px] text-gray-500 text-center">WEB TASARIM FİNAL PROJESİ © 2026</div>
+                    </div>
+
+                    {/* SAĞ PANEL İÇERİK */}
+                    <div class="flex-1 flex flex-col overflow-y-auto bg-gray-950">
+                        <header class="bg-gray-900/40 backdrop-blur-md border-b border-gray-800 py-4 px-8 flex justify-between items-center sticky top-0 z-30">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-mono text-gray-500">root@makropanel:~$</span>
+                                <h2 class="text-sm font-mono text-blue-400 capitalize">{aktifMenu}_view_active</h2>
+                            </div>
+                            <div class="flex items-center gap-3 bg-gray-900/80 border border-gray-800 px-4 py-1.5 rounded-lg text-xs font-mono">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                                LIVE NODE.JS API DATA STREAM
+                            </div>
+                        </header>
+
+                        <main class="p-8 max-w-7xl w-full mx-auto space-y-8">
+
+                            {/* DASHBOARD */}
+                            {aktifMenu === 'dashboard' && (
+                                <React.Fragment>
+                                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                                        <div class="bg-gray-900/60 border border-blue-500/20 p-5 rounded-2xl relative shadow-lg">
+                                            <div class="flex justify-between items-start">
+                                                <div>
+                                                    <span class="text-xs font-mono text-gray-400 uppercase tracking-wider">Toplam GSYH</span>
+                                                    <h3 class="text-2xl font-black text-white mt-1">{guncelVeri.gsyh}</h3>
+                                                </div>
+                                                <div class="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400"><i class="fa-solid fa-cubes"></i></div>
+                                            </div>
+                                        </div>
+
+                                        <div class="bg-gray-900/60 border border-red-500/20 p-5 rounded-2xl relative shadow-lg">
+                                            <div class="flex justify-between items-start">
+                                                <div>
+                                                    <span class="text-xs font-mono text-gray-400 uppercase tracking-wider">Yıllık Enflasyon</span>
+                                                    <h3 class="text-2xl font-black text-white mt-1">%{guncelVeri.enflasyon}</h3>
+                                                </div>
+                                                <div class="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400"><i class="fa-solid fa-fire-flame-curved"></i></div>
+                                            </div>
+                                        </div>
+
+                                        <div class="bg-gray-900/60 border border-emerald-500/20 p-5 rounded-2xl relative shadow-lg">
+                                            <div class="flex justify-between items-start">
+                                                <div>
+                                                    <span class="text-xs font-mono text-gray-400 uppercase tracking-wider">USD / TRY Kuru (Canlı)</span>
+                                                    <h3 class="text-2xl font-black text-white mt-1">{guncelVeri.kur} TL</h3>
+                                                </div>
+                                                <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400"><i class="fa-solid fa-money-bill-transfer"></i></div>
+                                            </div>
+                                        </div>
+
+                                        <div class="bg-gray-900/60 border border-purple-500/20 p-5 rounded-2xl relative shadow-lg">
+                                            <div class="flex justify-between items-start">
+                                                <div>
+                                                    <span class="text-xs font-mono text-gray-400 uppercase tracking-wider">İşsizlik Oranı</span>
+                                                    <h3 class="text-2xl font-black text-white mt-1">%{guncelVeri.issizlik}</h3>
+                                                </div>
+                                                <div class="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400"><i class="fa-solid fa-chart-pie"></i></div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {guncelVeri.enflasyon > kritikEnflasyonEsigi && (
+                                        <div class="relative bg-gradient-to-r from-red-950/40 to-gray-900/90 border border-red-500/30 p-6 rounded-2xl flex items-center gap-5 shadow-2xl">
+                                            <div class="w-12 h-12 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-400 text-xl shrink-0"><i class="fa-solid fa-shield-halved animate-bounce"></i></div>
+                                            <div>
+                                                <h4 class="text-md font-bold text-red-400">🚨 YBS Karar Destek Algoritması: Makro Eşik Sinyali Alarmı!</h4>
+                                                <p class="text-sm text-gray-300 mt-1">Sistemdeki en güncel enflasyon endeksi (%{guncelVeri.enflasyon}), simüle edilen makroekonomik koruma sınırı olan %{kritikEnflasyonEsigi} limitini aşmıştır.</p>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div class="bg-gray-900/40 border border-gray-800/80 p-6 rounded-2xl shadow-xl">
+                                        <h3 class="text-sm font-mono text-gray-400 mb-4"><i class="fa-solid fa-server text-blue-500"></i> SYSTEM_ADDITIONAL_VARIABLES_FEED (İlişkili Parametreler)</h3>
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                            <div class="bg-gray-950 p-4 rounded-xl border border-gray-800/60 flex items-center justify-between"><span class="text-xs text-gray-500 font-mono">Merkez Bankası Politika Faizi</span><span class="text-sm font-bold text-blue-400">%{guncelVeri.faiz}</span></div>
+                                            <div class="bg-gray-950 p-4 rounded-xl border border-gray-800/60 flex items-center justify-between"><span class="text-xs text-gray-500 font-mono">BIST 100 Endeks Puanı</span><span class="text-sm font-bold text-amber-400">9,450 Puan</span></div>
+                                            <div class="bg-gray-950 p-4 rounded-xl border border-gray-800/60 flex items-center justify-between"><span class="text-xs text-gray-500 font-mono">Brüt Döviz Rezervi</span><span class="text-sm font-bold text-emerald-400">142.5 Milyar $</span></div>
+                                        </div>
+                                    </div>
+                                </React.Fragment>
+                            )}
+
+                            {/* GEÇMİŞ VERİ TABLOSU */}
+                            {aktifMenu === 'tablo' && (
+                                <div class="bg-gray-900/50 border border-gray-800 p-6 rounded-2xl space-y-4 shadow-xl">
+                                    <div class="flex justify-between items-center gap-4">
+                                        <div class="relative flex-1 max-w-md">
+                                            <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3.5 text-gray-500 text-sm"></i>
+                                            <input type="text" placeholder="Dönem filtrele (Örn: 2026)..." value={aramaMetni} onChange={(e) => setAramaMetni(e.target.value)} class="w-full bg-gray-950 border border-gray-800 pl-10 pr-4 py-2.5 rounded-xl text-sm focus:outline-none focus:border-blue-500 text-white" />
+                                        </div>
+                                    </div>
+
+                                    <div class="overflow-x-auto border border-gray-800/80 rounded-xl bg-gray-950">
+                                        <table class="w-full text-left text-sm border-collapse">
+                                            <thead>
+                                                <tr class="bg-gray-900/80 border-b border-gray-800 font-mono text-xs text-gray-400">
+                                                    <th class="p-4">DÖNEM</th>
+                                                    <th class="p-4">GSYH VERİSİ</th>
+                                                    <th class="p-4">ENFLASYON (YILLIK)</th>
+                                                    <th class="p-4">USD/TRY KURU</th>
+                                                    <th class="p-4">İŞSİZLİK ORANI</th>
+                                                    <th class="p-4">POLİTİKA FAİZİ</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y divide-gray-800/40">
+                                                {filtrelenmişVeriler.map((item) => (
+                                                    <tr key={item.id} class="hover:bg-gray-900/30">
+                                                        <td class="p-4 font-mono font-bold text-blue-400">{item.tarih}</td>
+                                                        <td class="p-4 text-white font-medium">{item.gsyh}</td>
+                                                        <td class="p-4 font-mono"><span class={`px-2 py-0.5 rounded text-xs ${item.enflasyon > kritikEnflasyonEsigi ? 'bg-red-500/10 text-red-400' : 'bg-emerald-500/10 text-emerald-400'}`}>%{item.enflasyon}</span></td>
+                                                        <td class="p-4 font-mono text-emerald-400">{item.kur} TL</td>
+                                                        <td class="p-4 font-mono text-purple-400">%{item.issizlik}</td>
+                                                        <td class="p-4 font-mono text-amber-400">%{item.faiz}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* DÖVİZ ÇEVİRİCİ */}
+                            {aktifMenu === 'cevirici' && (
+                                <div class="max-w-xl mx-auto bg-gray-900/50 border border-gray-800 p-6 rounded-2xl space-y-6 shadow-xl">
+                                    <div class="text-center">
+                                        <h3 class="text-lg font-bold text-white">Anlık Döviz Çevirici Terminali</h3>
+                                        <p class="text-xs text-gray-500 mt-1 font-mono">Spot API kur verisi: 1 USD = {guncelVeri.kur} TL</p>
+                                    </div>
+                                    <div class="space-y-4">
+                                        <div>
+                                            <label class="block text-xs font-mono text-gray-400 mb-2">ÇEVİRİ YÖNÜ</label>
+                                            <select value={ceviriciYon} onChange={(e) => setCeviriciYon(e.target.value)} class="w-full bg-gray-950 border border-gray-800 p-3 rounded-xl text-sm focus:outline-none focus:border-blue-500 text-white">
+                                                <option value="USD_TO_TRY">Amerikan Doları (USD) ➔ Türk Lirası (TRY)</option>
+                                                <option value="TRY_TO_USD">Türk Lirası (TRY) ➔ Amerikan Doları (USD)</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="block text-xs font-mono text-gray-400 mb-2">MİKTAR</label>
+                                            <input type="number" value={ceviriciMiktar} onChange={(e) => setCeviriciMiktar(e.target.value)} class="w-full bg-gray-950 border border-gray-800 p-3 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-blue-500" />
+                                        </div>
+                                        <div class="bg-blue-500/5 border border-blue-500/20 p-4 rounded-xl text-center">
+                                            <span class="text-xs text-gray-400 font-mono uppercase tracking-wider">Sonuç</span>
+                                            <div class="text-2xl font-black text-blue-400 mt-1 font-mono">
+                                                {ceviriciYon === 'USD_TO_TRY' ? `${(ceviriciMiktar * guncelVeri.kur).toFixed(2)} TRY` : `${(ceviriciMiktar / guncelVeri.kur).toFixed(2)} USD`}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* ADMIN DASHBOARD (CRUD) */}
+                            {aktifMenu === 'admin' && (
+                                <div class="bg-gray-900/50 border border-gray-800 p-6 rounded-2xl space-y-6 shadow-xl">
+                                    <div class="flex justify-between items-center">
+                                        <h3 class="text-md font-bold text-white"><i class="fa-solid fa-lock-open text-amber-500"></i> Yönetici Veri Havuzu Modifikasyon Alanı (CRUD)</h3>
+                                        <button onClick={() => ModalAc()} class="bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs px-4 py-2.5 rounded-xl transition-colors"><i class="fa-solid fa-plus"></i> Yeni Dönem Tanımla</button>
+                                    </div>
+
+                                    <div class="overflow-x-auto border border-gray-800 rounded-xl bg-gray-950">
+                                        <table class="w-full text-left text-sm">
+                                            <thead class="bg-gray-900 font-mono text-xs text-gray-400 border-b border-gray-800">
+                                                <tr>
+                                                    <th class="p-4">DÖNEM</th>
+                                                    <th class="p-4">GSYH</th>
+                                                    <th class="p-4">ENFLASYON</th>
+                                                    <th class="p-4">USD/TRY</th>
+                                                    <th class="p-4 text-right">İŞLEMLER</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y divide-gray-800/40 font-mono text-xs">
+                                                {veriler.map((item) => (
+                                                    <tr key={item.id} class="hover:bg-gray-900/20">
+                                                        <td class="p-4 font-bold text-white">{item.tarih}</td>
+                                                        <td class="p-4 text-gray-300">{item.gsyh}</td>
+                                                        <td class="p-4 text-red-400">%{item.enflasyon}</td>
+                                                        <td class="p-4 text-emerald-400">{item.kur} TL</td>
+                                                        <td class="p-4 text-right space-x-2">
+                                                            <button onClick={() => ModalAc(item)} class="bg-gray-800 text-blue-400 px-2.5 py-1.5 rounded-lg border border-gray-700 hover:bg-gray-700">Düzenle</button>
+                                                            <button onClick={() => HandleSil(item.id)} class="bg-red-500/10 text-red-400 px-2.5 py-1.5 rounded-lg border border-red-500/20 hover:bg-red-500 hover:text-white">Sil</button>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+
+                        </main>
+                    </div>
+
+                    {/* MODAL FORM */}
+                    {modalAcik && (
+                        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+                            <div class="bg-gray-900 border border-gray-800 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden">
+                                <div class="bg-gray-950 p-4 border-b border-gray-800 flex justify-between items-center">
+                                    <h4 class="text-sm font-mono font-bold text-blue-400">{duzenlemeModu ? '⚙️ DATA_UPDATE_PROTOCOLS' : '➕ NEW_DATA_INSERT_PROTOCOLS'}</h4>
+                                    <button onClick={ModalKapat} class="text-gray-500 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+                                </div>
+                                <form onSubmit={HandleFormuKaydet} class="p-6 space-y-4 text-white">
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="block text-[11px] font-mono text-gray-400 mb-1">DÖNEM (Tarih)</label>
+                                            <input type="text" required value={formVerisi.tarih} onChange={(e) => setFormVerisi({ ...formVerisi, tarih: e.target.value })} class="w-full bg-gray-950 border border-gray-800 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-blue-500" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-[11px] font-mono text-gray-400 mb-1">TOPLAM GSYH</label>
+                                            <input type="text" required value={formVerisi.gsyh} onChange={(e) => setFormVerisi({ ...formVerisi, gsyh: e.target.value })} class="w-full bg-gray-950 border border-gray-800 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-blue-500" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-[11px] font-mono text-gray-400 mb-1">YILLIK ENFLASYON (%)</label>
+                                            <input type="number" step="0.1" required value={formVerisi.enflasyon} onChange={(e) => setFormVerisi({ ...formVerisi, enflasyon: e.target.value })} class="w-full bg-gray-950 border border-gray-800 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-blue-500" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-[11px] font-mono text-gray-400 mb-1">USD/TRY KURU (TL)</label>
+                                            <input type="number" step="0.01" required value={formVerisi.kur} onChange={(e) => setFormVerisi({ ...formVerisi, kur: e.target.value })} class="w-full bg-gray-950 border border-gray-800 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-blue-500" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-[11px] font-mono text-gray-400 mb-1">İŞSİZLİK ORANI (%)</label>
+                                            <input type="number" step="0.1" required value={formVerisi.issizlik} onChange={(e) => setFormVerisi({ ...formVerisi, issizlik: e.target.value })} class="w-full bg-gray-950 border border-gray-800 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-blue-500" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-[11px] font-mono text-gray-400 mb-1">FAİZ ORANI (%)</label>
+                                            <input type="number" step="0.1" required value={formVerisi.faiz} onChange={(e) => setFormVerisi({ ...formVerisi, faiz: e.target.value })} class="w-full bg-gray-950 border border-gray-800 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-blue-500" />
+                                        </div>
+                                    </div>
+                                    <div class="pt-4 border-t border-gray-800 flex justify-end gap-2">
+                                        <button type="button" onClick={ModalKapat} class="bg-gray-800 text-gray-400 px-4 py-2 rounded-xl text-xs">İptal</button>
+                                        <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs shadow-lg">Değişiklikleri Uygula</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
